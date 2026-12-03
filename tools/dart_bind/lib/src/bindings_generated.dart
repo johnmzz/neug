@@ -43,6 +43,19 @@ external int neug_connection_destroy(
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<neug_connection>,
+    ffi.Pointer<ffi.Pointer<neug_string>>,
+    ffi.Pointer<ffi.Pointer<neug_error>>,
+  )
+>()
+external int neug_connection_get_schema(
+  ffi.Pointer<neug_connection> connection,
+  ffi.Pointer<ffi.Pointer<neug_string>> out_schema,
+  ffi.Pointer<ffi.Pointer<neug_error>> out_error,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<neug_connection>,
     ffi.Pointer<ffi.Uint8>,
     ffi.Pointer<ffi.Pointer<neug_error>>,
   )
@@ -87,6 +100,9 @@ external int neug_db_close(
   ffi.Pointer<neug_database> db,
   ffi.Pointer<ffi.Pointer<neug_error>> out_error,
 );
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<neug_db_config>)>()
+external void neug_db_config_init(ffi.Pointer<neug_db_config> config);
 
 @ffi.Native<
   ffi.Int32 Function(
@@ -138,6 +154,19 @@ external int neug_db_open(
   ffi.Pointer<ffi.Pointer<neug_error>> out_error,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<neug_db_config>,
+    ffi.Pointer<ffi.Pointer<neug_database>>,
+    ffi.Pointer<ffi.Pointer<neug_error>>,
+  )
+>()
+external int neug_db_open_with_config(
+  ffi.Pointer<neug_db_config> config,
+  ffi.Pointer<ffi.Pointer<neug_database>> out_db,
+  ffi.Pointer<ffi.Pointer<neug_error>> out_error,
+);
+
 @ffi.Native<ffi.Void Function(ffi.Pointer<neug_db_options>)>()
 external void neug_db_options_init(ffi.Pointer<neug_db_options> options);
 
@@ -146,6 +175,14 @@ external void neug_error_destroy(ffi.Pointer<ffi.Pointer<neug_error>> error);
 
 @ffi.Native<neug_string_view Function(ffi.Pointer<neug_error>)>()
 external neug_string_view neug_error_message(ffi.Pointer<neug_error> error);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Uint8, ffi.Pointer<ffi.Pointer<neug_error>>)
+>()
+external int neug_init_logging(
+  int verbose,
+  ffi.Pointer<ffi.Pointer<neug_error>> out_error,
+);
 
 @ffi.Native<
   ffi.Int32 Function(
@@ -159,6 +196,25 @@ external neug_string_view neug_error_message(ffi.Pointer<neug_error> error);
 external int neug_query(
   ffi.Pointer<neug_connection> connection,
   neug_string_view query,
+  neug_string_view parameters_json,
+  ffi.Pointer<ffi.Pointer<neug_result>> out_result,
+  ffi.Pointer<ffi.Pointer<neug_error>> out_error,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<neug_connection>,
+    neug_string_view,
+    neug_string_view,
+    neug_string_view,
+    ffi.Pointer<ffi.Pointer<neug_result>>,
+    ffi.Pointer<ffi.Pointer<neug_error>>,
+  )
+>()
+external int neug_query_with_mode(
+  ffi.Pointer<neug_connection> connection,
+  neug_string_view query,
+  neug_string_view access_mode,
   neug_string_view parameters_json,
   ffi.Pointer<ffi.Pointer<neug_result>> out_result,
   ffi.Pointer<ffi.Pointer<neug_error>> out_error,
@@ -212,6 +268,45 @@ external void neug_result_destroy(ffi.Pointer<ffi.Pointer<neug_result>> result);
 
 @ffi.Native<
   ffi.Int32 Function(
+    neug_string_view,
+    ffi.Pointer<ffi.Pointer<neug_result>>,
+    ffi.Pointer<ffi.Pointer<neug_error>>,
+  )
+>()
+external int neug_result_from_bytes(
+  neug_string_view bytes,
+  ffi.Pointer<ffi.Pointer<neug_result>> out_result,
+  ffi.Pointer<ffi.Pointer<neug_error>> out_error,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<neug_result>,
+    ffi.Pointer<ffi.Pointer<neug_string>>,
+    ffi.Pointer<ffi.Pointer<neug_error>>,
+  )
+>()
+external int neug_result_get_bolt_response(
+  ffi.Pointer<neug_result> result,
+  ffi.Pointer<ffi.Pointer<neug_string>> out_json,
+  ffi.Pointer<ffi.Pointer<neug_error>> out_error,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<neug_result>,
+    ffi.Pointer<ffi.Pointer<neug_string>>,
+    ffi.Pointer<ffi.Pointer<neug_error>>,
+  )
+>()
+external int neug_result_get_profile_metrics(
+  ffi.Pointer<neug_result> result,
+  ffi.Pointer<ffi.Pointer<neug_string>> out_json,
+  ffi.Pointer<ffi.Pointer<neug_error>> out_error,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
     ffi.Pointer<neug_result>,
     ffi.Uint64,
     ffi.Uint64,
@@ -239,6 +334,12 @@ external int neug_result_row_count(
   ffi.Pointer<ffi.Uint64> out_count,
   ffi.Pointer<ffi.Pointer<neug_error>> out_error,
 );
+
+@ffi.Native<neug_string_view Function(ffi.Pointer<neug_string>)>()
+external neug_string_view neug_string_data(ffi.Pointer<neug_string> string);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Pointer<neug_string>>)>()
+external void neug_string_destroy(ffi.Pointer<ffi.Pointer<neug_string>> string);
 
 @ffi.Native<
   ffi.Int32 Function(
@@ -273,6 +374,19 @@ external int neug_value_field_name(
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<neug_value_view>,
+    ffi.Pointer<ffi.Pointer<neug_string>>,
+    ffi.Pointer<ffi.Pointer<neug_error>>,
+  )
+>()
+external int neug_value_format_date(
+  ffi.Pointer<neug_value_view> value,
+  ffi.Pointer<ffi.Pointer<neug_string>> out_date,
+  ffi.Pointer<ffi.Pointer<neug_error>> out_error,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<neug_value_view>,
     ffi.Pointer<ffi.Uint8>,
     ffi.Pointer<ffi.Pointer<neug_error>>,
   )
@@ -293,6 +407,19 @@ external int neug_value_get_bool(
 external int neug_value_get_double(
   ffi.Pointer<neug_value_view> value,
   ffi.Pointer<ffi.Double> out_value,
+  ffi.Pointer<ffi.Pointer<neug_error>> out_error,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<neug_value_view>,
+    ffi.Pointer<neug_string_view>,
+    ffi.Pointer<ffi.Pointer<neug_error>>,
+  )
+>()
+external int neug_value_get_graph_json(
+  ffi.Pointer<neug_value_view> value,
+  ffi.Pointer<neug_string_view> out_json,
   ffi.Pointer<ffi.Pointer<neug_error>> out_error,
 );
 
@@ -376,6 +503,12 @@ external int neug_value_type(
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>()
 external ffi.Pointer<ffi.Char> neug_version();
+
+const int NEUG_BUFFER_HUGE_PAGE_PREFERRED = 2;
+
+const int NEUG_BUFFER_IN_MEMORY = 0;
+
+const int NEUG_BUFFER_SYNC_TO_FILE = 1;
 
 const int NEUG_C_API_VERSION = 1;
 
@@ -461,6 +594,33 @@ final class neug_connection extends ffi.Opaque {}
 
 final class neug_database extends ffi.Opaque {}
 
+final class neug_db_config extends ffi.Struct {
+  @ffi.Size()
+  external int struct_size;
+
+  external neug_string_view path;
+
+  external neug_string_view planner;
+
+  @ffi.Int32()
+  external int max_thread_num;
+
+  @ffi.Uint8()
+  external int read_only;
+
+  @ffi.Uint8()
+  external int checkpoint_on_close;
+
+  @ffi.Uint8()
+  external int auto_load_extension;
+
+  @ffi.Uint8()
+  external int wal_sync_full;
+
+  @ffi.Uint8()
+  external int buffer_strategy;
+}
+
 final class neug_db_options extends ffi.Struct {
   @ffi.Size()
   external int struct_size;
@@ -474,6 +634,8 @@ final class neug_db_options extends ffi.Struct {
 final class neug_error extends ffi.Opaque {}
 
 final class neug_result extends ffi.Opaque {}
+
+final class neug_string extends ffi.Opaque {}
 
 final class neug_string_view extends ffi.Struct {
   external ffi.Pointer<ffi.Char> data;
