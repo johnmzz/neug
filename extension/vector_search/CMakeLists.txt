@@ -20,18 +20,13 @@ set(VECTOR_SEARCH_EXTENSION_OBJECT_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/hnsw_index_scan.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/vector_distance_function.cc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/vector_search_extension.cc")
-build_extension_lib("vector_search")
+build_embeddable_extension("vector_search" protobuf::libprotobuf zvec_roaring)
+target_include_directories(neug_vector_search_extension PRIVATE
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${ZVEC_SOURCE_DIR}/src/include)
 
 function(link_vector_search_dependencies target_name)
-    target_include_directories(${target_name} PRIVATE
-        ${CMAKE_SOURCE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-        ${ZVEC_SOURCE_DIR}/src/include)
-    target_link_libraries(${target_name} PRIVATE
-        neug
-        protobuf::libprotobuf
-        zvec_roaring)
-
     # ZVec registers metrics and index implementations from static initializers.
     # Force all registration translation units into both extension and tests.
     if(APPLE)
@@ -64,7 +59,11 @@ function(link_vector_search_dependencies target_name)
     add_dependencies(${target_name} zvec_external)
 endfunction()
 
-link_vector_search_dependencies(neug_vector_search_extension)
+if("vector_search" IN_LIST NEUG_LINKED_EXTENSIONS)
+    link_vector_search_dependencies(neug)
+else()
+    link_vector_search_dependencies(neug_vector_search_extension)
+endif()
 
 # to trigger extension CI workflow
 # Windows C++ tests are currently skipped because DLL exports are incomplete.
@@ -80,5 +79,6 @@ if(BUILD_TEST AND NOT WIN32)
         ${CMAKE_BINARY_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${ZVEC_SOURCE_DIR}/src/include)
+    target_link_libraries(hnsw_vec_source_test PRIVATE neug protobuf::libprotobuf zvec_roaring)
     link_vector_search_dependencies(hnsw_vec_source_test)
 endif()

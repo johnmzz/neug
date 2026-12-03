@@ -55,6 +55,11 @@ function(build_zvec_as_third_party)
     if(EXISTS "${_zvec_patch}")
         _neug_apply_patch("${ZVEC_SOURCE_DIR}" "${_zvec_patch}" "zvec.patch")
     endif()
+    if(ANDROID)
+        _neug_apply_patch("${ZVEC_SOURCE_DIR}"
+            "${CMAKE_SOURCE_DIR}/third_party/zvec-android-alignment.patch"
+            "ZVec Android API 24 aligned allocation")
+    endif()
 
     _neug_apply_zvec_patch(
         "${ZVEC_SOURCE_DIR}/thirdparty/antlr/antlr4"
@@ -88,7 +93,11 @@ function(build_zvec_as_third_party)
         set(_zvec_roaring_library
             "${_zvec_binary_dir}/external/usr/local/lib/libroaring.a")
     endif()
-    if(APPLE)
+    if(ANDROID)
+        # The outer Android build may be compiling NeuG alongside this project.
+        # Use one outer build slot instead of launching a second full job pool.
+        set(_zvec_parallel_jobs 1)
+    elseif(APPLE)
         execute_process(
             COMMAND sysctl -n hw.physicalcpu
             OUTPUT_VARIABLE _zvec_parallel_jobs
@@ -143,6 +152,14 @@ function(build_zvec_as_third_party)
         "-DZVEC_ENABLE_RABITQ=OFF"
         "-DAUTO_DETECT_ARCH=${_zvec_auto_detect_arch}"
         "-DBUILD_TOOLS=OFF")
+    if(ANDROID)
+        list(APPEND _zvec_cmake_args
+            "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+            "-DANDROID_ABI=${CMAKE_ANDROID_ARCH_ABI}"
+            "-DANDROID_PLATFORM=${ANDROID_PLATFORM}"
+            "-DANDROID_STL=${CMAKE_ANDROID_STL_TYPE}"
+            "-DCMAKE_POSITION_INDEPENDENT_CODE=ON")
+    endif()
     if(MSVC)
         # ExternalProject does not inherit NeuG's /MD runtime configuration.
         # ZVec defaults to /MT, which cannot be linked into our /MD extensions.

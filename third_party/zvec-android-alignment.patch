@@ -1,0 +1,19 @@
+diff --git a/src/ailego/utility/memory_helper.cc b/src/ailego/utility/memory_helper.cc
+index 8548551..d065c04 100644
+--- a/src/ailego/utility/memory_helper.cc
++++ b/src/ailego/utility/memory_helper.cc
+@@ -461,6 +461,14 @@ void *MemoryHelper::AllocateAligned(size_t size, size_t alignment,
+   const size_t aligned_size = (size + alignment - 1) / alignment * alignment;
+ #if defined(_WIN64) || defined(_WIN32)
+   void *ptr = ::_aligned_malloc(aligned_size, alignment);
++#elif defined(__ANDROID__) && __ANDROID_API__ < 28
++  void *ptr = nullptr;
++  // posix_memalign also requires alignment to be a multiple of sizeof(void *).
++  const size_t posix_alignment =
++      alignment < sizeof(void *) ? sizeof(void *) : alignment;
++  if (::posix_memalign(&ptr, posix_alignment, aligned_size) != 0) {
++    return nullptr;
++  }
+ #else
+   void *ptr = std::aligned_alloc(alignment, aligned_size);
+ #endif

@@ -9,6 +9,7 @@ Optional environment variables:
   ANDROID_HOME       Search ndk/28.2.13676358 here if no NDK is specified
   ANDROID_ABI        arm64-v8a (default) or x86_64
   ANDROID_PLATFORM   Minimum API level, default 24 (numeric value only)
+  NEUG_ANDROID_VECTOR_SEARCH  Set to ON to also link the vector_search extension (default OFF)
   NEUG_HOST_PROTOC   Absolute path to host protoc; built from bundled sources if unset
   BUILD_JOBS         Parallel jobs, default 2, capped at the host physical core count
 Output: library, dependency list, and symbol list under build/android-<arm64|x64>/dist/.
@@ -52,10 +53,17 @@ build_dir="$repo_root/build/android-$target"
 host_dir="$repo_root/build/host-protoc"
 mkdir -p "$build_dir"
 
+extensions='gds;fts'
+case "${NEUG_ANDROID_VECTOR_SEARCH:-OFF}" in
+  ON) extensions+=';vector_search' ;;
+  OFF) ;;
+  *) fail 'NEUG_ANDROID_VECTOR_SEARCH must be ON or OFF' ;;
+esac
+
 common=(-DCMAKE_BUILD_TYPE=Release -DNEUG_LITE=ON -DBUILD_COMPILER=ON
   -DBUILD_PYTHON=OFF -DBUILD_NODEJS=OFF -DBUILD_HTTP_SERVER=OFF
   -DBUILD_TEST=OFF -DBUILD_EXAMPLES=OFF -DBUILD_EXECUTABLES=OFF
-  -DBUILD_EXTENSIONS= -DNEUG_EXTENSION_CONFIGS= -DWITH_MIMALLOC=OFF
+  -DNEUG_EXTENSION_CONFIGS= -DWITH_MIMALLOC=OFF
   -DNEUG_NATIVE_ARCH=OFF -DENABLE_BACKTRACES=OFF)
 host_protoc="${NEUG_HOST_PROTOC:-}"
 if [[ -z "$host_protoc" ]]; then
@@ -63,14 +71,14 @@ if [[ -z "$host_protoc" ]]; then
   # Do not let the host build inherit compiler settings or flags intended for Android.
   env -u CC -u CXX -u CFLAGS -u CXXFLAGS -u LDFLAGS \
     cmake -S "$repo_root" -B "$host_dir" "${common[@]}" \
-      -DCMAKE_TOOLCHAIN_FILE= -DNEUG_HOST_PROTOC= 2>&1 | tee "$host_dir/configure.log"
+      -DBUILD_EXTENSIONS= -DCMAKE_TOOLCHAIN_FILE= -DNEUG_HOST_PROTOC= 2>&1 | tee "$host_dir/configure.log"
   cmake --build "$host_dir" --target protoc --parallel "$jobs" 2>&1 | tee "$host_dir/build.log"
   host_protoc="$host_dir/third_party/protobuf/protoc"
 fi
 [[ "$host_protoc" == /* && -x "$host_protoc" ]] || fail 'NEUG_HOST_PROTOC must be an absolute path to an executable'
 
 cmake -S "$repo_root" -B "$build_dir" "${common[@]}" \
-  -DCMAKE_TOOLCHAIN_FILE="$ndk_root/build/cmake/android.toolchain.cmake" \
+  "-DBUILD_EXTENSIONS=$extensions" -DCMAKE_TOOLCHAIN_FILE="$ndk_root/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$api" \
   -DANDROID_STL=c++_static -DCMAKE_SKIP_RPATH=ON \
   -DNEUG_HOST_PROTOC="$host_protoc" 2>&1 | tee "$build_dir/configure.log"

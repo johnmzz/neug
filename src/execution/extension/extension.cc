@@ -125,6 +125,16 @@ static inline int dlclose(void* handle) {
 
 #include <glog/logging.h>
 
+#ifdef NEUG_BUILTIN_FTS
+#include "fts_extension.h"
+#endif
+#ifdef NEUG_BUILTIN_GDS
+#include "gds_extension.h"
+#endif
+#ifdef NEUG_BUILTIN_VECTOR_SEARCH
+#include "vector_search_extension.h"
+#endif
+
 #include "neug/compiler/extension/extension_manager.h"
 #include "neug/config.h"
 #include "neug/execution/extension/extension.h"
@@ -796,11 +806,23 @@ result<ExtensionManager::LoadResult> ExtensionManager::LoadExtension(
 
 #else
 
-// Lite builds retain the existing unsupported LOAD behavior.
 void ExtensionManager::Open(const NeugDBConfig& config) {
+#ifdef NEUG_BUILTIN_FTS
+  fts_ext::RegisterExtension();
+  loaded_extensions_.emplace(fts_ext::kExtensionCatalogName, LoadedExtension{});
+#endif
+#ifdef NEUG_BUILTIN_GDS
+  gds::RegisterExtension();
+  loaded_extensions_.emplace("gds", LoadedExtension{});
+#endif
+#ifdef NEUG_BUILTIN_VECTOR_SEARCH
+  vector_search_ext::RegisterExtension();
+  loaded_extensions_.emplace(vector_search_ext::kExtensionCatalogName,
+                             LoadedExtension{});
+#endif
   if (config.auto_load_extension) {
     LOG(ERROR) << "[AutoLoadExtension] stage=load error=LOAD is unavailable in "
-                  "lite mode"
+                  "lite mode for external libraries"
                << "; continuing database open";
   }
 }
@@ -820,7 +842,13 @@ Status uninstall_extension(const std::string&) {
 }  // namespace extension
 
 result<ExtensionManager::LoadResult> ExtensionManager::LoadExtension(
-    const std::string&) {
+    const std::string& name) {
+#if defined(NEUG_BUILTIN_GDS) || defined(NEUG_BUILTIN_FTS) || \
+    defined(NEUG_BUILTIN_VECTOR_SEARCH)
+  if (IsLoaded(name)) {
+    return LoadResult{NormalizeExtensionName(name), false};
+  }
+#endif
   RETURN_ERROR(Status(StatusCode::ERR_NOT_SUPPORTED,
                       "LOAD is unavailable in lite mode."));
 }

@@ -24,16 +24,7 @@
 #include "neug/utils/api.h"
 #include "vector_distance_function.h"
 
-extern "C" {
-
-void RegisterModules() {
-  neug::ModuleFactory::instance()
-      .Register<neug::vector_search_ext::HNSWIndex>();
-}
-
-NEUG_EXTENSION_API void Init() {
-  RegisterModules();
-
+void neug::vector_search_ext::RegisterExtension() {
   neug::extension::ExtensionAPI::registerFunction<
       neug::vector_search_ext::VectorDistanceL2Function>(
       neug::catalog::CatalogEntryType::SCALAR_FUNCTION_ENTRY);
@@ -57,8 +48,22 @@ NEUG_EXTENSION_API void Init() {
   LOG(INFO) << "[vector_search extension] initialized";
 }
 
+#ifndef NEUG_STATIC_EXTENSION
+extern "C" {
+
+void RegisterModules() {
+  neug::ModuleFactory::instance()
+      .Register<neug::vector_search_ext::HNSWIndex>();
+}
+
+NEUG_EXTENSION_API void Init() {
+  RegisterModules();
+  neug::vector_search_ext::RegisterExtension();
+}
+
 NEUG_EXTENSION_API const char* Name() {
   return neug::vector_search_ext::kExtensionName;
 }
 
 }  // extern "C"
+#endif

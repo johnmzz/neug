@@ -20,4 +20,6 @@ namespace neug::vector_search_ext {
 inline constexpr char kExtensionName[] = "VECTOR_SEARCH";
 inline constexpr char kExtensionCatalogName[] = "vector_search";
 
+void RegisterExtension();
+
 }  // namespace neug::vector_search_ext
