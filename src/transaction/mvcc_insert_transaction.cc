@@ -25,10 +25,12 @@
 #include "neug/common/types/value.h"
 #include "neug/storages/allocators.h"
 #include "neug/storages/graph/schema.h"
+#include "neug/storages/index/storage_index_manager.h"
 #include "neug/transaction/transaction_utils.h"
 #include "neug/transaction/version_manager.h"
 #include "neug/transaction/wal/wal.h"
 #include "neug/utils/property/types.h"
+#include "neug/utils/property/vec_column.h"
 #include "neug/utils/serialization/out_archive.h"
 
 namespace neug {
@@ -96,7 +98,7 @@ MvccInsertTransaction::~MvccInsertTransaction() { Abort(); }
 
 bool MvccInsertTransaction::GetVertexIndex(label_t label, const Value& id,
                                            vid_t& index) const {
-  if (view_->get_lid(label, id, index, read_timestamp_)) {
+  if (GetCommittedVertexIndex(label, id, index)) {
     return true;
   }
   if (added_vertices_.size() > label && added_vertices_[label] != nullptr &&
@@ -107,20 +109,42 @@ bool MvccInsertTransaction::GetVertexIndex(label_t label, const Value& id,
   return false;
 }
 
-Value MvccInsertTransaction::get_vertex_id(label_t label, vid_t lid) const {
-  if (added_vertices_.size() <= label || added_vertices_[label] == nullptr) {
-    return view_->GetOid(label, lid, read_timestamp_);
+bool MvccInsertTransaction::IsCommittedVertex(label_t label, vid_t lid) const {
+  const auto ts = view_->GetVertexInsertTimestamp(label, lid);
+  if (ts <= read_timestamp_) {
+    return true;
   }
-  vid_t base = added_vertices_base_[label];
-  if (lid >= base) {
+  // A prior Commit can return while an older insert still holds back the
+  // reader watermark. Accept that completed insert, but never a pending one.
+  // Recheck ownership after completion in case an abort reused the slot.
+  return ts < timestamp_ && vm_.is_insert_timestamp_completed(ts) &&
+         view_->GetVertexInsertTimestamp(label, lid) == ts;
+}
+
+bool MvccInsertTransaction::GetCommittedVertexIndex(label_t label,
+                                                    const Value& id,
+                                                    vid_t& lid) const {
+  if (view_->get_lid(label, id, lid, read_timestamp_)) {
+    return true;
+  }
+  return view_->get_lid(label, id, lid, timestamp_ - 1) &&
+         IsCommittedVertex(label, lid);
+}
+
+Value MvccInsertTransaction::get_vertex_id(label_t label, vid_t lid) const {
+  if (added_vertices_.size() > label && added_vertices_[label] != nullptr &&
+      lid >= added_vertices_base_[label]) {
+    vid_t base = added_vertices_base_[label];
     Value ret{DataType{DataTypeId::kNull}};
     if (!added_vertices_[label]->get_key(lid - base, ret)) {
       THROW_STORAGE_EXCEPTION("Insert edge endpoint is not visible");
     }
     return ret;
-  } else {
-    return view_->GetOid(label, lid, read_timestamp_);
   }
+  if (!IsCommittedVertex(label, lid)) {
+    THROW_INVALID_ARGUMENT_EXCEPTION("Insert edge endpoint is not committed");
+  }
+  return view_->GetOid(label, lid, timestamp_ - 1);
 }
 
 Status MvccInsertTransaction::AddVertex(label_t label, const Value& id,
@@ -154,8 +178,13 @@ Status MvccInsertTransaction::AddVertex(label_t label, const Value& id,
                         prop.type().ToString());
     }
   }
+  if (guard_.get().mutable_graph()->index_manager().HasPendingIndex(label))
+    return Status::RuntimeError("Insert requires all indexes to be active");
   create_id_indexer_if_not_exists(label);
   if (!GetVertexIndex(label, id, vid)) {
+    if (vertex_nums_[label] >= INVALID_VID - added_vertices_base_[label]) {
+      THROW_STORAGE_EXCEPTION("Temporary VID capacity exhausted");
+    }
     added_vertices_[label]->_add(id);
     vid = vertex_nums_[label] + added_vertices_base_[label];
     vertex_nums_[label]++;
@@ -327,6 +356,11 @@ void MvccInsertTransaction::ApplyInserts() {
       auto status =
           view_->AddVertex(label, redo.oid, redo.props, vid, timestamp_);
       THROW_STORAGE_EXCEPTION_STATUS("Failed to insert vertex", status);
+      // Keep index maintenance in the insert transaction so partial failures
+      // use the same undo journal as vertex/property writes.
+      status = addVertexIndexData(*guard_.get().mutable_graph(), label, vid,
+                                  redo.oid, redo.props, nullptr, false);
+      THROW_STORAGE_EXCEPTION_STATUS("Failed to append vertex indexes", status);
     } else if (op == OpType::kInsertEdge) {
       InsertEdgeRedo redo;
       arc >> redo;
@@ -335,10 +369,13 @@ void MvccInsertTransaction::ApplyInserts() {
       auto dst_label = schema.get_vertex_label_id(redo.dst_type);
       auto edge_label = schema.get_edge_label_id(redo.edge_type);
       vid_t src, dst;
-      if (!view_->GetInsertEndpoint(src_label, redo.src, src, read_timestamp_,
-                                    timestamp_) ||
-          !view_->GetInsertEndpoint(dst_label, redo.dst, dst, read_timestamp_,
-                                    timestamp_)) {
+      auto endpoint = [&](label_t label, const Value& id, vid_t& lid) {
+        return view_->GetInsertEndpoint(label, id, lid, read_timestamp_,
+                                        timestamp_) ||
+               GetCommittedVertexIndex(label, id, lid);
+      };
+      if (!endpoint(src_label, redo.src, src) ||
+          !endpoint(dst_label, redo.dst, dst)) {
         THROW_STORAGE_EXCEPTION("Insert edge endpoint is not visible");
       }
       edge_undo_.push_back({src_label, dst_label, edge_label, src, dst});
@@ -370,6 +407,17 @@ void MvccInsertTransaction::RollbackInserts() noexcept {
     edge_undo_.clear();
     for (auto it = vertex_undo_.rbegin(); it != vertex_undo_.rend(); ++it) {
       if (it->vid != INVALID_VID) {
+        auto status = deleteVertexIndexData(graph, it->label, {it->vid});
+        THROW_STORAGE_EXCEPTION_STATUS("Failed to undo inserted indexes",
+                                       status);
+        auto& table = graph.get_vertex_table(it->label).get_table();
+        for (size_t i = 0; i < table.col_num(); ++i) {
+          if (auto* vec = dynamic_cast<VecColumn*>(table.get_column_by_id(i))) {
+            auto removed = vec->get_offset_accessor()->DeleteVID(it->vid);
+            THROW_STORAGE_EXCEPTION_STATUS("Failed to undo vector mapping",
+                                           removed);
+          }
+        }
         // Edges were already removed above; avoid graph-level cascade delete.
         graph.get_vertex_table(it->label).DeleteVertex(it->vid, timestamp_);
       }
@@ -469,7 +517,15 @@ void MvccInsertTransaction::create_id_indexer_if_not_exists(label_t label) {
           "got: " +
           std::to_string(type));
     }
-    added_vertices_base_[label] = view_->LidNum(label);
+    // Concurrent inserts can acquire real VIDs above the current LidNum.
+    // Capacity cannot grow while this transaction holds insert admission,
+    // so transaction-local VIDs start outside the entire real-VID range.
+    const auto capacity =
+        guard_.get().mutable_graph()->get_vertex_table(label).Capacity();
+    if (capacity > INVALID_VID) {
+      THROW_STORAGE_EXCEPTION("Temporary VID capacity exhausted");
+    }
+    added_vertices_base_[label] = static_cast<vid_t>(capacity);
   }
 }
 
