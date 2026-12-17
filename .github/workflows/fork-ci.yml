@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - '**'
+      - '!ci/nightly-1296-bcc864d5'
 
 permissions:
   contents: read
